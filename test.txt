@@ -1,0 +1,1 @@
+Esto es un archivo de prueba para jynt. Contiene texto simple que se convertirá en datos interesantes para la síntesis de audio.

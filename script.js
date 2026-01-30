@@ -1,0 +1,1169 @@
+// jynt - Generador de Sonido desde Raw Data
+// por @fantasmogenesis
+
+class JyntAudioEngine {
+    constructor() {
+        this.audioContext = null;
+        this.isPlaying = false;
+        this.rawData = null;
+        this.sourceNode = null;
+        this.masterGain = null;
+        this.effectsChain = {};
+        this.currentSynthEngine = 'oscillator';
+        this.audioBuffer = null;
+        this.intervalId = null;
+        this.isRecording = false;
+        this.mediaRecorder = null;
+        this.recordedChunks = [];
+        this.recordingStream = null;
+        
+        // Parámetros de síntesis
+        this.params = {
+            volume: 0.5,
+            speed: 1,
+            pitch: 1
+        };
+        
+        this.init();
+    }
+    
+    async init() {
+        try {
+            // Verificar soporte de audio
+            if (!window.AudioContext && !window.webkitAudioContext) {
+                throw new Error('Audio API no soportada por este navegador');
+            }
+            
+            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // Verificar que el contexto se creó correctamente
+            if (!this.audioContext) {
+                throw new Error('No se pudo crear el contexto de audio');
+            }
+            
+            this.masterGain = this.audioContext.createGain();
+            this.masterGain.connect(this.audioContext.destination);
+            this.masterGain.gain.value = this.params.volume;
+            
+            // Configurar grabación
+            this.setupRecording();
+            this.setupEffects();
+            
+            console.log('Audio engine inicializado correctamente');
+        } catch (error) {
+            console.error('Error inicializando audio context:', error);
+            // Mostrar mensaje de error al usuario
+            this.showErrorMessage('Error al inicializar el audio. Por favor, recarga la página.');
+        }
+    }
+    
+    showErrorMessage(message) {
+        // Crear un mensaje de error visible para el usuario
+        const errorDiv = document.createElement('div');
+        errorDiv.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #ff4444;
+            color: white;
+            padding: 1rem;
+            border-radius: 8px;
+            z-index: 1000;
+            max-width: 300px;
+        `;
+        errorDiv.textContent = message;
+        document.body.appendChild(errorDiv);
+        
+        // Remover después de 5 segundos
+        setTimeout(() => {
+            if (errorDiv.parentNode) {
+                errorDiv.parentNode.removeChild(errorDiv);
+            }
+        }, 5000);
+    }
+    
+    setupEffects() {
+        // Delay
+        this.effectsChain.delay = {
+            node: this.audioContext.createDelay(1.0),
+            feedback: this.audioContext.createGain(),
+            wet: this.audioContext.createGain(),
+            dry: this.audioContext.createGain()
+        };
+        
+        // Configurar delay
+        this.effectsChain.delay.node.delayTime.value = 0.3;
+        this.effectsChain.delay.feedback.gain.value = 0.3;
+        this.effectsChain.delay.wet.gain.value = 0;
+        this.effectsChain.delay.dry.gain.value = 1;
+        
+        // Conectar delay
+        this.effectsChain.delay.node.connect(this.effectsChain.delay.feedback);
+        this.effectsChain.delay.feedback.connect(this.effectsChain.delay.node);
+        this.effectsChain.delay.node.connect(this.effectsChain.delay.wet);
+        
+        // Reverb (ConvolverNode simulado con delay múltiple)
+        this.effectsChain.reverb = {
+            input: this.audioContext.createGain(),
+            output: this.audioContext.createGain(),
+            wet: this.audioContext.createGain(),
+            dry: this.audioContext.createGain()
+        };
+        
+        this.effectsChain.reverb.wet.gain.value = 0;
+        this.effectsChain.reverb.dry.gain.value = 1;
+        
+        // Filter
+        this.effectsChain.filter = this.audioContext.createBiquadFilter();
+        this.effectsChain.filter.type = 'lowpass';
+        this.effectsChain.filter.frequency.value = 1000;
+        this.effectsChain.filter.Q.value = 1;
+        
+        // Overdrive (WaveShaper)
+        this.effectsChain.overdrive = this.audioContext.createWaveShaper();
+        this.effectsChain.overdrive.curve = this.makeDistortionCurve(5);
+        this.effectsChain.overdrive.oversample = '4x';
+        
+        // Bitcrush (ScriptProcessor simulado)
+        this.effectsChain.bitcrush = {
+            enabled: false,
+            bits: 8,
+            sampleRate: 8000
+        };
+    }
+    
+    setupRecording() {
+        // Crear MediaStreamDestination para grabación
+        this.recordingDestination = this.audioContext.createMediaStreamDestination();
+        
+        // Conectar masterGain tanto a destination como a grabación
+        this.masterGain.connect(this.recordingDestination);
+        
+        // Configurar stream para grabación
+        this.recordingStream = this.recordingDestination.stream;
+    }
+    
+    makeDistortionCurve(amount) {
+        const samples = 44100;
+        const curve = new Float32Array(samples);
+        const deg = Math.PI / 180;
+        
+        for (let i = 0; i < samples; i++) {
+            const x = (i * 2) / samples - 1;
+            curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+        }
+        
+        return curve;
+    }
+    
+    setupEventListeners() {
+        // File input
+        const fileInput = document.getElementById('fileInput');
+        const fileDropZone = document.getElementById('fileDropZone');
+        
+        fileInput.addEventListener('change', (e) => this.handleFileSelect(e.target.files[0]));
+        
+        // Drag & Drop
+        fileDropZone.addEventListener('click', () => fileInput.click());
+        fileDropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            fileDropZone.classList.add('drag-over');
+        });
+        fileDropZone.addEventListener('dragleave', () => {
+            fileDropZone.classList.remove('drag-over');
+        });
+        fileDropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            fileDropZone.classList.remove('drag-over');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                this.handleFileSelect(files[0]);
+            }
+        });
+        
+        // Controls
+        document.getElementById('playBtn').addEventListener('click', () => this.play());
+        document.getElementById('stopBtn').addEventListener('click', () => this.stop());
+        document.getElementById('clearBtn').addEventListener('click', () => this.clearData());
+        document.getElementById('randomizeBtn').addEventListener('click', () => this.randomizeData());
+        document.getElementById('downloadBtn').addEventListener('click', () => this.downloadWAV());
+        
+        // Synth engine
+        document.getElementById('synthEngine').addEventListener('change', (e) => {
+            this.currentSynthEngine = e.target.value;
+        });
+        
+        // Parameters
+        this.setupParameterControls();
+        this.setupEffectControls();
+        
+        // Raw data editor
+        document.getElementById('rawDataEditor').addEventListener('input', (e) => {
+            this.rawData = e.target.value;
+        });
+    }
+    
+    setupParameterControls() {
+        const volumeSlider = document.getElementById('volumeSlider');
+        const speedSlider = document.getElementById('speedSlider');
+        const pitchSlider = document.getElementById('pitchSlider');
+        
+        volumeSlider.addEventListener('input', (e) => {
+            this.params.volume = parseFloat(e.target.value);
+            document.getElementById('volumeValue').textContent = this.params.volume.toFixed(2);
+            if (this.masterGain) {
+                this.masterGain.gain.value = this.params.volume;
+            }
+        });
+        
+        speedSlider.addEventListener('input', (e) => {
+            this.params.speed = parseFloat(e.target.value);
+            document.getElementById('speedValue').textContent = this.params.speed.toFixed(1);
+        });
+        
+        pitchSlider.addEventListener('input', (e) => {
+            this.params.pitch = parseFloat(e.target.value);
+            document.getElementById('pitchValue').textContent = this.params.pitch.toFixed(1);
+        });
+    }
+    
+    setupEffectControls() {
+        // Delay
+        document.getElementById('delayEnable').addEventListener('change', (e) => {
+            this.effectsChain.delay.wet.gain.value = e.target.checked ? 0.5 : 0;
+        });
+        
+        document.getElementById('delayTime').addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            this.effectsChain.delay.node.delayTime.value = value;
+            document.getElementById('delayTimeValue').textContent = value.toFixed(2);
+        });
+        
+        document.getElementById('delayFeedback').addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            this.effectsChain.delay.feedback.gain.value = value;
+            document.getElementById('delayFeedbackValue').textContent = value.toFixed(2);
+        });
+        
+        // Reverb
+        document.getElementById('reverbEnable').addEventListener('change', (e) => {
+            this.effectsChain.reverb.wet.gain.value = e.target.checked ? 0.3 : 0;
+        });
+        
+        document.getElementById('reverbRoom').addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            document.getElementById('reverbRoomValue').textContent = value.toFixed(2);
+        });
+        
+        document.getElementById('reverbWet').addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            this.effectsChain.reverb.wet.gain.value = document.getElementById('reverbEnable').checked ? value : 0;
+            document.getElementById('reverbWetValue').textContent = value.toFixed(2);
+        });
+        
+        // Overdrive
+        document.getElementById('overdriveEnable').addEventListener('change', (e) => {
+            // El overdrive se aplicará en la cadena de efectos
+        });
+        
+        document.getElementById('overdriveDrive').addEventListener('input', (e) => {
+            const value = parseInt(e.target.value);
+            this.effectsChain.overdrive.curve = this.makeDistortionCurve(value);
+            document.getElementById('overdriveDriveValue').textContent = value;
+        });
+        
+        // Bitcrush
+        document.getElementById('bitcrushEnable').addEventListener('change', (e) => {
+            this.effectsChain.bitcrush.enabled = e.target.checked;
+        });
+        
+        document.getElementById('bitcrushBits').addEventListener('input', (e) => {
+            const value = parseInt(e.target.value);
+            this.effectsChain.bitcrush.bits = value;
+            document.getElementById('bitcrushBitsValue').textContent = value;
+        });
+        
+        document.getElementById('bitcrushSampleRate').addEventListener('input', (e) => {
+            const value = parseInt(e.target.value);
+            this.effectsChain.bitcrush.sampleRate = value;
+            document.getElementById('bitcrushSampleRateValue').textContent = value;
+        });
+        
+        // Filter
+        document.getElementById('filterEnable').addEventListener('change', (e) => {
+            // El filtro se aplicará en la cadena de efectos
+        });
+        
+        document.getElementById('filterType').addEventListener('change', (e) => {
+            this.effectsChain.filter.type = e.target.value;
+        });
+        
+        document.getElementById('filterFreq').addEventListener('input', (e) => {
+            const value = parseInt(e.target.value);
+            this.effectsChain.filter.frequency.value = value;
+            document.getElementById('filterFreqValue').textContent = value;
+        });
+        
+        document.getElementById('filterQ').addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            this.effectsChain.filter.Q.value = value;
+            document.getElementById('filterQValue').textContent = value.toFixed(1);
+        });
+    }
+    
+    async handleFileSelect(file) {
+        if (!file) return;
+        
+        try {
+            // Mostrar información del archivo
+            this.displayFileInfo(file);
+            
+            // Leer archivo como ArrayBuffer
+            const arrayBuffer = await this.readFileAsArrayBuffer(file);
+            
+            // Extraer raw data
+            this.extractRawData(arrayBuffer, file);
+            
+            // Mostrar secciones
+            document.getElementById('fileInfo').style.display = 'block';
+            document.getElementById('rawDataSection').style.display = 'block';
+            document.getElementById('sidebar').style.display = 'block';
+            
+        } catch (error) {
+            console.error('Error procesando archivo:', error);
+            alert('Error al procesar el archivo: ' + error.message);
+        }
+    }
+    
+    displayFileInfo(file) {
+        document.getElementById('fileName').textContent = file.name;
+        document.getElementById('fileSize').textContent = this.formatFileSize(file.size);
+    }
+    
+    formatFileSize(bytes) {
+        if (bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+    
+    readFileAsArrayBuffer(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = (e) => reject(new Error('Error leyendo archivo'));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+    
+    extractRawData(arrayBuffer, file) {
+        const uint8Array = new Uint8Array(arrayBuffer);
+        let rawDataString = '';
+        
+        // Diferentes métodos de extracción según el tipo de archivo
+        if (file.type.startsWith('text/') || file.name.endsWith('.txt') || file.name.endsWith('.md')) {
+            // Para archivos de texto, usar TextDecoder
+            const decoder = new TextDecoder('utf-8');
+            rawDataString = decoder.decode(uint8Array);
+        } else {
+            // Para otros archivos, convertir bytes a representación hexadecimal y decimal
+            const lines = [];
+            for (let i = 0; i < Math.min(uint8Array.length, 2000); i += 16) {
+                const chunk = uint8Array.slice(i, i + 16);
+                const hex = Array.from(chunk).map(b => b.toString(16).padStart(2, '0')).join(' ');
+                const dec = Array.from(chunk).map(b => b.toString().padStart(3, ' ')).join(' ');
+                const ascii = Array.from(chunk).map(b => b >= 32 && b <= 126 ? String.fromCharCode(b) : '.').join('');
+                lines.push(`${i.toString(16).padStart(8, '0')}: ${hex.padEnd(48, ' ')} | ${dec.padEnd(48, ' ')} | ${ascii}`);
+            }
+            rawDataString = lines.join('\n');
+            
+            if (uint8Array.length > 2000) {
+                rawDataString += `\n... (mostrando primeros 2000 bytes de ${uint8Array.length} totales)`;
+            }
+        }
+        
+        this.rawData = rawDataString;
+        document.getElementById('rawDataEditor').value = rawDataString;
+    }
+    
+    play(rawDataInput = null) {
+        // Obtener datos del textarea si no se pasan datos específicos
+        const textareaData = document.getElementById('rawDataEditor').value;
+        const dataToUse = rawDataInput || this.rawData || textareaData;
+        
+        if (!dataToUse || dataToUse.trim() === '') {
+            alert('No hay datos para generar sonido. Escribe números o carga un archivo.');
+            return;
+        }
+        
+        if (this.isPlaying) {
+            this.stop();
+        }
+        
+        this.isPlaying = true;
+        this.rawData = dataToUse; // Actualizar rawData con los datos actuales
+        
+        try {
+            // Reanudar audio context si está suspendido
+            if (this.audioContext.state === 'suspended') {
+                this.audioContext.resume();
+            }
+            
+            this.generateAudio();
+            
+        } catch (error) {
+            console.error('Error reproduciendo audio:', error);
+            alert('Error al reproducir audio: ' + error.message);
+            this.isPlaying = false;
+        }
+    }
+    
+    stop() {
+        if (this.sourceNode) {
+            this.sourceNode.disconnect();
+            this.sourceNode = null;
+        }
+        
+        if (this.intervalId) {
+            clearInterval(this.intervalId);
+            this.intervalId = null;
+        }
+        
+        this.isPlaying = false;
+    }
+    
+    generateAudio() {
+        // Convertir raw data a valores numéricos
+        const dataValues = this.rawDataToNumbers();
+        
+        if (dataValues.length === 0) {
+            alert('No se pueden extraer datos numéricos del contenido');
+            this.isPlaying = false;
+            return;
+        }
+        
+        // Generar audio según el motor de síntesis seleccionado
+        switch (this.currentSynthEngine) {
+            case 'oscillator':
+                this.generateOscillatorAudio(dataValues);
+                break;
+            case 'granular':
+                this.generateGranularAudio(dataValues);
+                break;
+            case 'fm':
+                this.generateFMSynthesis(dataValues);
+                break;
+            case 'wavetable':
+                this.generateWavetableAudio(dataValues);
+                break;
+            case 'noise':
+                this.generateNoiseAudio(dataValues);
+                break;
+        }
+    }
+    
+    rawDataToNumbers() {
+        if (!this.rawData) return [];
+        
+        // Extraer todos los números del texto
+        const numbers = this.rawData.match(/\d+/g);
+        if (numbers) {
+            return numbers.map(n => parseInt(n)).slice(0, 1000); // Limitar a 1000 valores
+        }
+        
+        // Si no hay números, usar valores ASCII de caracteres
+        return Array.from(this.rawData)
+            .slice(0, 1000)
+            .map(char => char.charCodeAt(0));
+    }
+    
+    generateOscillatorAudio(dataValues) {
+        let index = 0;
+        
+        const playNote = () => {
+            if (!this.isPlaying || index >= dataValues.length) {
+                this.stop();
+                return;
+            }
+            
+            // Crear oscilador
+            const oscillator = this.audioContext.createOscillator();
+            const gainNode = this.audioContext.createGain();
+            
+            // Configurar frecuencia basada en datos
+            const frequency = 200 + (dataValues[index] % 800) * this.params.pitch;
+            oscillator.frequency.value = frequency;
+            oscillator.type = ['sine', 'square', 'sawtooth', 'triangle'][index % 4];
+            
+            // Configurar envolvente
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.1, this.audioContext.currentTime + 0.01);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.2);
+            
+            // Conectar a la cadena de efectos
+            oscillator.connect(gainNode);
+            this.connectEffectsChain(gainNode);
+            
+            // Reproducir
+            oscillator.start();
+            oscillator.stop(this.audioContext.currentTime + 0.2);
+            
+            index++;
+        };
+        
+        // Reproducir notas en secuencia
+        playNote();
+        this.intervalId = setInterval(playNote, 100 / this.params.speed);
+    }
+    
+    generateGranularAudio(dataValues) {
+        // Síntesis granular simple
+        let index = 0;
+        
+        const createGrain = () => {
+            if (!this.isPlaying || index >= dataValues.length) {
+                this.stop();
+                return;
+            }
+            
+            const oscillator = this.audioContext.createOscillator();
+            const gainNode = this.audioContext.createGain();
+            
+            const frequency = 100 + (dataValues[index] % 500) * this.params.pitch;
+            const duration = 0.05 + (dataValues[index] % 50) / 1000;
+            
+            oscillator.frequency.value = frequency;
+            oscillator.type = 'sine';
+            
+            // Envolvente granular
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.05, this.audioContext.currentTime + duration * 0.1);
+            gainNode.gain.linearRampToValueAtTime(0, this.audioContext.currentTime + duration);
+            
+            oscillator.connect(gainNode);
+            this.connectEffectsChain(gainNode);
+            
+            oscillator.start();
+            oscillator.stop(this.audioContext.currentTime + duration);
+            
+            index++;
+        };
+        
+        createGrain();
+        this.intervalId = setInterval(createGrain, 50 / this.params.speed);
+    }
+    
+    generateFMSynthesis(dataValues) {
+        // FM Synthesis simple
+        let index = 0;
+        
+        const playFM = () => {
+            if (!this.isPlaying || index >= dataValues.length) {
+                this.stop();
+                return;
+            }
+            
+            const carrier = this.audioContext.createOscillator();
+            const modulator = this.audioContext.createOscillator();
+            const modulatorGain = this.audioContext.createGain();
+            const carrierGain = this.audioContext.createGain();
+            
+            const baseFreq = 200 + (dataValues[index] % 400) * this.params.pitch;
+            const modFreq = baseFreq * (1 + dataValues[index] % 5);
+            const modDepth = 50 + (dataValues[index] % 200);
+            
+            carrier.frequency.value = baseFreq;
+            modulator.frequency.value = modFreq;
+            modulatorGain.gain.value = modDepth;
+            
+            carrier.type = 'sine';
+            modulator.type = 'sine';
+            
+            modulator.connect(modulatorGain);
+            modulatorGain.connect(carrier.frequency);
+            carrier.connect(carrierGain);
+            
+            carrierGain.gain.setValueAtTime(0, this.audioContext.currentTime);
+            carrierGain.gain.linearRampToValueAtTime(0.1, this.audioContext.currentTime + 0.01);
+            carrierGain.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.3);
+            
+            this.connectEffectsChain(carrierGain);
+            
+            carrier.start();
+            modulator.start();
+            carrier.stop(this.audioContext.currentTime + 0.3);
+            modulator.stop(this.audioContext.currentTime + 0.3);
+            
+            index++;
+        };
+        
+        playFM();
+        this.intervalId = setInterval(playFM, 150 / this.params.speed);
+    }
+    
+    generateWavetableAudio(dataValues) {
+        // Síntesis por tabla de ondas usando los datos
+        const bufferSize = 512;
+        const buffer = this.audioContext.createBuffer(1, bufferSize, this.audioContext.sampleRate);
+        const data = buffer.getChannelData(0);
+        
+        // Crear tabla de ondas desde los datos
+        for (let i = 0; i < bufferSize; i++) {
+            const dataIndex = Math.floor((i / bufferSize) * dataValues.length);
+            data[i] = ((dataValues[dataIndex] % 256) - 128) / 128; // Normalizar a -1,1
+        }
+        
+        let index = 0;
+        
+        const playWavetable = () => {
+            if (!this.isPlaying || index >= dataValues.length) {
+                this.stop();
+                return;
+            }
+            
+            const source = this.audioContext.createBufferSource();
+            const gainNode = this.audioContext.createGain();
+            
+            source.buffer = buffer;
+            source.playbackRate.value = 0.5 + (dataValues[index] % 100) / 100 * this.params.pitch;
+            source.loop = true;
+            
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.05, this.audioContext.currentTime + 0.01);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.4);
+            
+            source.connect(gainNode);
+            this.connectEffectsChain(gainNode);
+            
+            source.start();
+            source.stop(this.audioContext.currentTime + 0.4);
+            
+            index++;
+        };
+        
+        playWavetable();
+        this.intervalId = setInterval(playWavetable, 200 / this.params.speed);
+    }
+    
+    generateNoiseAudio(dataValues) {
+        // Generador de ruido modulado por datos
+        let index = 0;
+        
+        const createNoise = () => {
+            if (!this.isPlaying || index >= dataValues.length) {
+                this.stop();
+                return;
+            }
+            
+            const bufferSize = 1024;
+            const buffer = this.audioContext.createBuffer(1, bufferSize, this.audioContext.sampleRate);
+            const data = buffer.getChannelData(0);
+            
+            // Generar ruido filtrado por datos
+            for (let i = 0; i < bufferSize; i++) {
+                const noiseValue = Math.random() * 2 - 1;
+                const dataModulation = (dataValues[index] % 256) / 256;
+                data[i] = noiseValue * dataModulation;
+            }
+            
+            const source = this.audioContext.createBufferSource();
+            const gainNode = this.audioContext.createGain();
+            
+            source.buffer = buffer;
+            
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.1, this.audioContext.currentTime + 0.01);
+            gainNode.gain.linearRampToValueAtTime(0, this.audioContext.currentTime + 0.1);
+            
+            source.connect(gainNode);
+            this.connectEffectsChain(gainNode);
+            
+            source.start();
+            
+            index++;
+        };
+        
+        createNoise();
+        this.intervalId = setInterval(createNoise, 80 / this.params.speed);
+    }
+    
+    connectEffectsChain(inputNode) {
+        let currentNode = inputNode;
+        
+        // Aplicar overdrive si está habilitado
+        if (document.getElementById('overdriveEnable').checked) {
+            currentNode.connect(this.effectsChain.overdrive);
+            currentNode = this.effectsChain.overdrive;
+        }
+        
+        // Aplicar filtro si está habilitado
+        if (document.getElementById('filterEnable').checked) {
+            currentNode.connect(this.effectsChain.filter);
+            currentNode = this.effectsChain.filter;
+        }
+        
+        // Aplicar delay si está habilitado
+        if (document.getElementById('delayEnable').checked) {
+            // Dry signal
+            currentNode.connect(this.effectsChain.delay.dry);
+            this.effectsChain.delay.dry.connect(this.masterGain);
+            
+            // Wet signal
+            currentNode.connect(this.effectsChain.delay.node);
+            this.effectsChain.delay.wet.connect(this.masterGain);
+        } else {
+            currentNode.connect(this.masterGain);
+        }
+    }
+    
+    startRecording() {
+        if (this.isRecording) {
+            this.stopRecording();
+            return;
+        }
+        
+        this.isRecording = true;
+        this.recordedChunks = [];
+        
+        try {
+            // Reanudar audio context si está suspendido
+            if (this.audioContext.state === 'suspended') {
+                this.audioContext.resume();
+            }
+            
+            // Configurar MediaRecorder
+            this.mediaRecorder = new MediaRecorder(this.recordingStream, {
+                mimeType: 'audio/webm;codecs=opus'
+            });
+            
+            this.mediaRecorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    this.recordedChunks.push(event.data);
+                }
+            };
+            
+            this.mediaRecorder.onstop = () => {
+                this.generateRecordingWAV();
+            };
+            
+            // Iniciar grabación
+            this.mediaRecorder.start(100); // Capturar cada 100ms
+            
+            // Actualizar interfaz
+            const recordBtn = document.getElementById('recordBtn');
+            recordBtn.textContent = recordBtn.getAttribute('data-es') === '🔴 Grabar' ? '⏹ Parar Grabación' : '⏹ Stop Recording';
+            recordBtn.style.background = '#ff4444';
+            recordBtn.style.color = '#ffffff';
+            
+            console.log('Grabación iniciada');
+            
+        } catch (error) {
+            console.error('Error iniciando grabación:', error);
+            alert('Error al iniciar grabación: ' + error.message);
+            this.isRecording = false;
+        }
+    }
+    
+    stopRecording() {
+        if (!this.isRecording || !this.mediaRecorder) return;
+        
+        this.isRecording = false;
+        
+        // Detener MediaRecorder
+        if (this.mediaRecorder.state !== 'inactive') {
+            this.mediaRecorder.stop();
+        }
+        
+        // Restaurar interfaz
+        const recordBtn = document.getElementById('recordBtn');
+        recordBtn.textContent = recordBtn.getAttribute('data-es') || '🔴 Grabar';
+        recordBtn.style.background = '';
+        recordBtn.style.color = '';
+        
+        console.log('Grabación detenida');
+    }
+    
+    async generateRecordingWAV() {
+        if (this.recordedChunks.length === 0) {
+            alert('No hay datos de grabación');
+            return;
+        }
+        
+        try {
+            // Crear blob desde chunks grabados
+            const recordedBlob = new Blob(this.recordedChunks, { type: 'audio/webm' });
+            
+            // Convertir webm a WAV usando AudioContext
+            const arrayBuffer = await recordedBlob.arrayBuffer();
+            const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
+            
+            // Generar WAV
+            const wavBlob = this.audioBufferToWAV(audioBuffer);
+            
+            // Descargar
+            const url = URL.createObjectURL(wavBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `jynt_recording_${Date.now()}.wav`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            console.log('Grabación descargada como WAV');
+            
+        } catch (error) {
+            console.error('Error procesando grabación:', error);
+            alert('Error al procesar grabación: ' + error.message);
+        }
+    }
+    
+
+    
+    audioBufferToWAV(buffer) {
+        const length = buffer.length;
+        const arrayBuffer = new ArrayBuffer(44 + length * 2);
+        const view = new DataView(arrayBuffer);
+        
+        // WAV header
+        const writeString = (offset, string) => {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        };
+        
+        writeString(0, 'RIFF');
+        view.setUint32(4, 36 + length * 2, true);
+        writeString(8, 'WAVE');
+        writeString(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, this.sampleRate, true);
+        view.setUint32(28, this.sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeString(36, 'data');
+        view.setUint32(40, length * 2, true);
+        
+        // Audio data
+        const channelData = buffer.getChannelData(0);
+        let offset = 44;
+        for (let i = 0; i < length; i++) {
+            const sample = Math.max(-1, Math.min(1, channelData[i]));
+            view.setInt16(offset, sample * 0x7FFF, true);
+            offset += 2;
+        }
+        
+        return new Blob([arrayBuffer], { type: 'audio/wav' });
+    }
+    
+
+    
+    clearData() {
+        document.getElementById('rawDataEditor').value = '';
+        this.rawData = '';
+        this.stop();
+        
+        // Detener grabación si está activa
+        if (this.isRecording) {
+            this.stopRecording();
+        }
+    }
+    
+    randomizeData() {
+        const randomData = [];
+        for (let i = 0; i < 100; i++) {
+            randomData.push(Math.floor(Math.random() * 256));
+        }
+        
+        const randomString = randomData.map((n, i) => {
+            if (i % 8 === 0) return '\n' + n;
+            return n;
+        }).join(' ');
+        
+        document.getElementById('rawDataEditor').value = randomString;
+        this.rawData = randomString;
+    }
+    
+    // Métodos de control
+    setParameter(param, value) {
+        if (this.params.hasOwnProperty(param)) {
+            this.params[param] = value;
+            
+            // Actualizar master gain si es volumen
+            if (param === 'volume' && this.masterGain) {
+                this.masterGain.gain.value = value;
+            }
+        }
+    }
+    
+    setSynthEngine(engine) {
+        this.currentSynthEngine = engine;
+    }
+    
+    toggleEffect(effect, enabled) {
+        switch (effect) {
+            case 'delay':
+                this.effectsChain.delay.wet.gain.value = enabled ? 0.3 : 0;
+                this.effectsChain.delay.dry.gain.value = enabled ? 0.7 : 1;
+                break;
+            case 'reverb':
+                this.effectsChain.reverb.wet.gain.value = enabled ? 0.3 : 0;
+                this.effectsChain.reverb.dry.gain.value = enabled ? 0.7 : 1;
+                break;
+            case 'overdrive':
+                // El overdrive se maneja en connectEffectsChain
+                break;
+            case 'bitcrush':
+                this.effectsChain.bitcrush.enabled = enabled;
+                break;
+            case 'filter':
+                // El filtro se maneja en connectEffectsChain
+                break;
+        }
+    }
+    
+    setEffectParameter(effect, param, value) {
+        switch (effect) {
+            case 'delay':
+                if (param === 'time') {
+                    this.effectsChain.delay.node.delayTime.value = value;
+                } else if (param === 'feedback') {
+                    this.effectsChain.delay.feedback.gain.value = value;
+                }
+                break;
+            case 'reverb':
+                if (param === 'room') {
+                    // Simular room size ajustando el delay
+                    this.effectsChain.reverb.input.gain.value = value;
+                } else if (param === 'wet') {
+                    this.effectsChain.reverb.wet.gain.value = value;
+                }
+                break;
+            case 'overdrive':
+                if (param === 'drive') {
+                    this.effectsChain.overdrive.curve = this.makeDistortionCurve(value);
+                }
+                break;
+            case 'bitcrush':
+                if (param === 'bits') {
+                    this.effectsChain.bitcrush.bits = value;
+                } else if (param === 'sampleRate') {
+                    this.effectsChain.bitcrush.sampleRate = value;
+                }
+                break;
+            case 'filter':
+                if (param === 'frequency') {
+                    this.effectsChain.filter.frequency.value = value;
+                } else if (param === 'Q') {
+                    this.effectsChain.filter.Q.value = value;
+                } else if (param === 'type') {
+                    this.effectsChain.filter.type = value;
+                }
+                break;
+        }
+    }
+}
+
+// TranslationManager se define en translations.js
+
+// Inicializar aplicación
+let jyntEngine;
+let translationManager;
+
+document.addEventListener('DOMContentLoaded', () => {
+    jyntEngine = new JyntAudioEngine();
+    
+    // TranslationManager se inicializa en translations.js
+    // Solo necesitamos esperar un poco para que esté disponible
+    setTimeout(() => {
+        translationManager = window.translationManager;
+    }, 100);
+    
+    // Manejar logo
+    const logo = document.getElementById('logo');
+    if (logo) {
+        logo.addEventListener('error', () => {
+            console.log('Logo fantasmo.png no encontrado');
+            // Usar un emoji como fallback si la imagen no carga
+            logo.style.display = 'none';
+            const fallback = document.createElement('span');
+            fallback.textContent = '🎵';
+            fallback.style.fontSize = '2rem';
+            fallback.style.marginRight = '1rem';
+            logo.parentNode.insertBefore(fallback, logo);
+        });
+        
+        logo.addEventListener('load', () => {
+            console.log('Logo fantasmo.png cargado correctamente');
+        });
+    }
+
+    // === EVENT LISTENERS PARA FUNCIONALIDAD ===
+    
+    // File input y drag & drop
+    const fileInput = document.getElementById('fileInput');
+    const fileDropZone = document.getElementById('fileDropZone');
+    const rawDataEditor = document.getElementById('rawDataEditor');
+    
+    // Click en zona de drop
+    fileDropZone.addEventListener('click', () => {
+        fileInput.click();
+    });
+    
+    // Cambio de archivo
+    fileInput.addEventListener('change', handleFileSelect);
+    
+    // Drag & drop eventos
+    fileDropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        fileDropZone.classList.add('drag-over');
+    });
+    
+    fileDropZone.addEventListener('dragleave', () => {
+        fileDropZone.classList.remove('drag-over');
+    });
+    
+    fileDropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        fileDropZone.classList.remove('drag-over');
+        
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            handleFileSelect({ target: { files: files } });
+        }
+    });
+    
+    // === CONTROLES DE REPRODUCCIÓN ===
+    
+    document.getElementById('playBtn').addEventListener('click', () => {
+        jyntEngine.play();
+    });
+    
+    document.getElementById('stopBtn').addEventListener('click', () => {
+        jyntEngine.stop();
+    });
+    
+    document.getElementById('clearBtn').addEventListener('click', () => {
+        jyntEngine.clearData();
+        document.getElementById('fileInfo').style.display = 'none';
+    });
+    
+    document.getElementById('randomizeBtn').addEventListener('click', () => {
+        jyntEngine.randomizeData();
+    });
+    
+    document.getElementById('recordBtn').addEventListener('click', () => {
+        jyntEngine.startRecording();
+    });
+    
+    // === CONTROLES DE SÍNTESIS ===
+    
+    document.getElementById('synthEngine').addEventListener('change', (e) => {
+        jyntEngine.setSynthEngine(e.target.value);
+    });
+    
+    // Sliders de parámetros
+    document.getElementById('volumeSlider').addEventListener('input', (e) => {
+        jyntEngine.setParameter('volume', parseFloat(e.target.value));
+        document.getElementById('volumeValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('speedSlider').addEventListener('input', (e) => {
+        jyntEngine.setParameter('speed', parseFloat(e.target.value));
+        document.getElementById('speedValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('pitchSlider').addEventListener('input', (e) => {
+        jyntEngine.setParameter('pitch', parseFloat(e.target.value));
+        document.getElementById('pitchValue').textContent = e.target.value;
+    });
+    
+    // === EFECTOS DE AUDIO ===
+    
+    // Delay
+    document.getElementById('delayEnable').addEventListener('change', (e) => {
+        jyntEngine.toggleEffect('delay', e.target.checked);
+    });
+    
+    document.getElementById('delayTime').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('delay', 'time', parseFloat(e.target.value));
+        document.getElementById('delayTimeValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('delayFeedback').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('delay', 'feedback', parseFloat(e.target.value));
+        document.getElementById('delayFeedbackValue').textContent = e.target.value;
+    });
+    
+    // Reverb
+    document.getElementById('reverbEnable').addEventListener('change', (e) => {
+        jyntEngine.toggleEffect('reverb', e.target.checked);
+    });
+    
+    document.getElementById('reverbRoom').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('reverb', 'room', parseFloat(e.target.value));
+        document.getElementById('reverbRoomValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('reverbWet').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('reverb', 'wet', parseFloat(e.target.value));
+        document.getElementById('reverbWetValue').textContent = e.target.value;
+    });
+    
+    // Overdrive
+    document.getElementById('overdriveEnable').addEventListener('change', (e) => {
+        jyntEngine.toggleEffect('overdrive', e.target.checked);
+    });
+    
+    document.getElementById('overdriveDrive').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('overdrive', 'drive', parseFloat(e.target.value));
+        document.getElementById('overdriveDriveValue').textContent = e.target.value;
+    });
+    
+    // Bitcrush
+    document.getElementById('bitcrushEnable').addEventListener('change', (e) => {
+        jyntEngine.toggleEffect('bitcrush', e.target.checked);
+    });
+    
+    document.getElementById('bitcrushBits').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('bitcrush', 'bits', parseInt(e.target.value));
+        document.getElementById('bitcrushBitsValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('bitcrushSampleRate').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('bitcrush', 'sampleRate', parseInt(e.target.value));
+        document.getElementById('bitcrushSampleRateValue').textContent = e.target.value;
+    });
+    
+    // Filter
+    document.getElementById('filterEnable').addEventListener('change', (e) => {
+        jyntEngine.toggleEffect('filter', e.target.checked);
+    });
+    
+    document.getElementById('filterType').addEventListener('change', (e) => {
+        jyntEngine.setEffectParameter('filter', 'type', e.target.value);
+    });
+    
+    document.getElementById('filterFreq').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('filter', 'frequency', parseFloat(e.target.value));
+        document.getElementById('filterFreqValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('filterQ').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('filter', 'Q', parseFloat(e.target.value));
+        document.getElementById('filterQValue').textContent = e.target.value;
+    });
+});
+
+// === FUNCIONES AUXILIARES ===
+
+function handleFileSelect(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    // Usar el método de la clase JyntAudioEngine
+    jyntEngine.handleFileSelect(file);
+} 

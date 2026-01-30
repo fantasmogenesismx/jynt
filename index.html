@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>jynt - Generador de Sonido desde Raw Data</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script src="compatibility.js"></script>
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <img src="fantasmo.png" alt="Fantasmo Logo" class="logo" id="logo">
+            <h1>jynt</h1>
+            <p>por @fantasmogenesis</p>
+        </div>
+        <div class="language-toggle">
+            <button class="lang-btn active" data-lang="es">ES</button>
+            <button class="lang-btn" data-lang="en">EN</button>
+        </div>
+    </header>
+
+    <main>
+        <div class="app-layout">
+            <!-- Contenido principal -->
+            <div class="main-content">
+                <div class="description">
+                    <h2 data-es="¿A qué suena un poema? ¿Qué música vive en una imagen? ¿Qué sonido se esconde en un número?" data-en="How does a poem sound? What music lives in an image? What sound is hidden in a number?">¿A qué suena un poema? ¿Qué música vive en una imagen? ¿Qué sonido se esconde en un número?</h2>
+                    <p class="subtitle"><span data-es="Esta herramienta es gratuita, pero puedes" data-en="This tool is free, but you can">Esta herramienta es gratuita, pero puedes</span> <a href="https://ko-fi.com/fantamosgenesis" target="_blank" class="donation-link"><strong data-es="donar" data-en="donate">donar</strong></a> <span data-es="si lo deseas." data-en="if you want.">si lo deseas.</span></p>
+                </div>
+
+                <!-- Carga de archivos (compacta) -->
+                <div class="file-upload-compact">
+                    <div class="file-drop-zone-compact" id="fileDropZone">
+                        <div class="drop-content-compact">
+                            <span class="drop-icon">📁</span>
+                            <span data-es="Arrastra archivo o haz clic" data-en="Drag file or click">Arrastra archivo o haz clic</span>
+                        </div>
+                        <input type="file" id="fileInput" accept="*/*" hidden>
+                    </div>
+
+                    <div class="file-info-compact" id="fileInfo" style="display: none;">
+                        <span id="fileName"></span> (<span id="fileSize"></span>)
+                    </div>
+                </div>
+
+                <!-- Editor de raw data -->
+                <div class="raw-data-editor" id="rawDataSection">
+                    <div class="editor-header">
+                        <h3 data-es="Editor. Modifica la RAW Data o escribe directamente." data-en="Editor. Modify the RAW Data or write directly.">Editor. Modifica la RAW Data o escribe directamente.</h3>
+                        <div class="editor-controls">
+                            <button id="playBtn" data-es="▶ Reproducir" data-en="▶ Play">▶ Reproducir</button>
+                            <button id="stopBtn" data-es="⏹ Detener" data-en="⏹ Stop">⏹ Detener</button>
+                            <button id="recordBtn" data-es="🔴 Grabar" data-en="🔴 Record">🔴 Grabar</button>
+                            <button id="clearBtn" data-es="Limpiar" data-en="Clear">Limpiar</button>
+                            <button id="randomizeBtn" data-es="Aleatorio" data-en="Random">Aleatorio</button>
+                        </div>
+                    </div>
+                    <textarea id="rawDataEditor" data-es-placeholder="Escribe números o carga un archivo. Los datos aparecerán aquí para experimentar..." data-en-placeholder="Write numbers or load a file. Data will appear here to experiment..." placeholder="Escribe números o carga un archivo. Los datos aparecerán aquí para experimentar...">72
+101
+108
+108
+111
+32
+87
+111
+114
+108
+100
+33
+155
+200
+73
+91
+182
+45
+203
+17
+88
+134
+255
+12
+67
+199
+44
+156
+80
+233</textarea>
+                </div>
+            </div>
+
+            <!-- Sidebar de controles -->
+            <div class="sidebar" id="sidebar">
+                <div class="sidebar-content">
+                    <h3 data-es="Controles de Audio" data-en="Audio Controls">Controles de Audio</h3>
+                    
+                    <div class="controls-grid">
+                        <!-- Motor de síntesis -->
+                        <div class="control-section">
+                            <h4 data-es="Motor de Síntesis" data-en="Synthesis Engine">Motor de Síntesis</h4>
+                            <select id="synthEngine">
+                                <option value="oscillator" data-es="Oscilador" data-en="Oscillator">Oscilador</option>
+                                <option value="granular" data-es="Granular" data-en="Granular">Granular</option>
+                                <option value="fm" data-es="Síntesis FM" data-en="FM Synthesis">Síntesis FM</option>
+                                <option value="wavetable" data-es="Tabla de Ondas" data-en="Wavetable">Tabla de Ondas</option>
+                                <option value="noise" data-es="Ruido" data-en="Noise">Ruido</option>
+                            </select>
+                        </div>
+
+                        <!-- Parámetros básicos -->
+                        <div class="control-section">
+                            <h4 data-es="Parámetros" data-en="Parameters">Parámetros</h4>
+                            <div class="param-control">
+                                <label><span data-es="Volumen" data-en="Volume">Volumen</span>: <span id="volumeValue">0.5</span></label>
+                                <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.5">
+                            </div>
+                            <div class="param-control">
+                                <label><span data-es="Velocidad" data-en="Speed">Velocidad</span>: <span id="speedValue">1</span></label>
+                                <input type="range" id="speedSlider" min="0.1" max="5" step="0.1" value="1">
+                            </div>
+                            <div class="param-control">
+                                <label><span data-es="Tono" data-en="Pitch">Tono</span>: <span id="pitchValue">1</span></label>
+                                <input type="range" id="pitchSlider" min="0.5" max="3" step="0.1" value="1">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Efectos de audio -->
+                    <div class="effects-section">
+                        <h4 data-es="Efectos de Audio" data-en="Audio Effects">Efectos de Audio</h4>
+                        
+                        <div class="effects-grid">
+                            <!-- Delay -->
+                            <div class="effect-block">
+                                <input type="checkbox" id="delayEnable">
+                                <label class="effect-toggle" for="delayEnable" data-es="Delay" data-en="Delay">Delay</label>
+                                <div class="effect-params">
+                                    <div class="param-control">
+                                        <label><span data-es="Tiempo" data-en="Time">Tiempo</span>: <span id="delayTimeValue">0.3</span>s</label>
+                                        <input type="range" id="delayTime" min="0.01" max="1" step="0.01" value="0.3">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Retroalimentación" data-en="Feedback">Retroalimentación</span>: <span id="delayFeedbackValue">0.3</span></label>
+                                        <input type="range" id="delayFeedback" min="0" max="0.9" step="0.01" value="0.3">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Reverb -->
+                            <div class="effect-block">
+                                <input type="checkbox" id="reverbEnable">
+                                <label class="effect-toggle" for="reverbEnable" data-es="Reverb" data-en="Reverb">Reverb</label>
+                                <div class="effect-params">
+                                    <div class="param-control">
+                                        <label><span data-es="Sala" data-en="Room">Sala</span>: <span id="reverbRoomValue">0.5</span></label>
+                                        <input type="range" id="reverbRoom" min="0" max="1" step="0.01" value="0.5">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Húmedo" data-en="Wet">Húmedo</span>: <span id="reverbWetValue">0.3</span></label>
+                                        <input type="range" id="reverbWet" min="0" max="1" step="0.01" value="0.3">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Overdrive -->
+                            <div class="effect-block">
+                                <input type="checkbox" id="overdriveEnable">
+                                <label class="effect-toggle" for="overdriveEnable" data-es="Saturación" data-en="Overdrive">Saturación</label>
+                                <div class="effect-params">
+                                    <div class="param-control">
+                                        <label><span data-es="Intensidad" data-en="Drive">Intensidad</span>: <span id="overdriveDriveValue">5</span></label>
+                                        <input type="range" id="overdriveDrive" min="1" max="50" step="1" value="5">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Bitcrush -->
+                            <div class="effect-block">
+                                <input type="checkbox" id="bitcrushEnable">
+                                <label class="effect-toggle" for="bitcrushEnable" data-es="Bitcrush" data-en="Bitcrush">Bitcrush</label>
+                                <div class="effect-params">
+                                    <div class="param-control">
+                                        <label><span data-es="Bits" data-en="Bits">Bits</span>: <span id="bitcrushBitsValue">8</span></label>
+                                        <input type="range" id="bitcrushBits" min="1" max="16" step="1" value="8">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Frecuencia" data-en="Rate">Frecuencia</span>: <span id="bitcrushSampleRateValue">8000</span>Hz</label>
+                                        <input type="range" id="bitcrushSampleRate" min="1000" max="44100" step="100" value="8000">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Filter -->
+                            <div class="effect-block">
+                                <input type="checkbox" id="filterEnable">
+                                <label class="effect-toggle" for="filterEnable" data-es="Filtro" data-en="Filter">Filtro</label>
+                                <div class="effect-params">
+                                    <select id="filterType">
+                                        <option value="lowpass" data-es="Paso Bajo" data-en="Low Pass">Paso Bajo</option>
+                                        <option value="highpass" data-es="Paso Alto" data-en="High Pass">Paso Alto</option>
+                                        <option value="bandpass" data-es="Paso Banda" data-en="Band Pass">Paso Banda</option>
+                                    </select>
+                                    <div class="param-control">
+                                        <label><span data-es="Frecuencia" data-en="Freq">Frecuencia</span>: <span id="filterFreqValue">1000</span>Hz</label>
+                                        <input type="range" id="filterFreq" min="20" max="20000" step="10" value="1000">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Resonancia" data-en="Q">Resonancia</span>: <span id="filterQValue">1</span></label>
+                                        <input type="range" id="filterQ" min="0.1" max="20" step="0.1" value="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer>
+        <p>&copy; 2024 jynt - Herramienta de conversión de datos a sonido</p>
+    </footer>
+
+    <script src="translations.js"></script>
+    <script src="script.js"></script>
+</body>
+</html> 
