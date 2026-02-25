@@ -6,14 +6,13 @@
     <title>jynt - Generador de Sonido desde Raw Data</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <script src="compatibility.js"></script>
 </head>
 <body>
     <header>
         <div class="header-content">
-            <img src="fantasmo.png" alt="Fantasmo Logo" class="logo" id="logo">
             <h1>jynt</h1>
             <p>por @fantasmogenesis</p>
         </div>
@@ -36,11 +35,13 @@
                 <div class="file-upload-compact">
                     <div class="file-drop-zone-compact" id="fileDropZone">
                         <div class="drop-content-compact">
-                            <span class="drop-icon">📁</span>
                             <span data-es="Arrastra archivo o haz clic" data-en="Drag file or click">Arrastra archivo o haz clic</span>
                         </div>
                         <input type="file" id="fileInput" accept="*/*" hidden>
                     </div>
+                    
+                    <!-- Canvas para visualizar imágenes -->
+                    <canvas id="imagePreview" style="display: none; max-width: 100%; height: auto; margin-top: 1rem; border: 1px solid #e0e0e0; border-radius: 4px;"></canvas>
 
                     <div class="file-info-compact" id="fileInfo" style="display: none;">
                         <span id="fileName"></span> (<span id="fileSize"></span>)
@@ -52,9 +53,10 @@
                     <div class="editor-header">
                         <h3 data-es="Editor. Modifica la RAW Data o escribe directamente." data-en="Editor. Modify the RAW Data or write directly.">Editor. Modifica la RAW Data o escribe directamente.</h3>
                         <div class="editor-controls">
-                            <button id="playBtn" data-es="▶ Reproducir" data-en="▶ Play">▶ Reproducir</button>
-                            <button id="stopBtn" data-es="⏹ Detener" data-en="⏹ Stop">⏹ Detener</button>
-                            <button id="recordBtn" data-es="🔴 Grabar" data-en="🔴 Record">🔴 Grabar</button>
+                            <button id="playBtn" data-es="Reproducir" data-en="Play">Reproducir</button>
+                            <button id="stopBtn" data-es="Detener" data-en="Stop">Detener</button>
+                            <button id="recordBtn" data-es="Grabar" data-en="Record">Grabar</button>
+                            <button id="downloadMidiBtn" data-es="Descargar MIDI" data-en="Download MIDI">Descargar MIDI</button>
                             <button id="clearBtn" data-es="Limpiar" data-en="Clear">Limpiar</button>
                             <button id="randomizeBtn" data-es="Aleatorio" data-en="Random">Aleatorio</button>
                         </div>
@@ -108,6 +110,78 @@
                                 <option value="wavetable" data-es="Tabla de Ondas" data-en="Wavetable">Tabla de Ondas</option>
                                 <option value="noise" data-es="Ruido" data-en="Noise">Ruido</option>
                             </select>
+                            
+                            <!-- Controles dinámicos del motor -->
+                            <div id="synthEngineControls" style="margin-top: 1rem;">
+                                <!-- Controles para Oscilador -->
+                                <div id="oscillatorControls" class="engine-controls">
+                                    <div class="param-control">
+                                        <label><span data-es="Forma de Onda" data-en="Waveform">Forma de Onda</span></label>
+                                        <select id="oscWaveform">
+                                            <option value="sine" data-es="Seno" data-en="Sine">Seno</option>
+                                            <option value="square" data-es="Cuadrada" data-en="Square">Cuadrada</option>
+                                            <option value="sawtooth" data-es="Sierra" data-en="Sawtooth">Sierra</option>
+                                            <option value="triangle" data-es="Triangular" data-en="Triangle">Triangular</option>
+                                        </select>
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Detune" data-en="Detune">Detune</span>: <span id="oscDetuneValue">0</span></label>
+                                        <input type="range" id="oscDetune" min="-50" max="50" step="1" value="0">
+                                    </div>
+                                </div>
+                                
+                                <!-- Controles para Granular -->
+                                <div id="granularControls" class="engine-controls" style="display: none;">
+                                    <div class="param-control">
+                                        <label><span data-es="Tamaño de Grano" data-en="Grain Size">Tamaño de Grano</span>: <span id="grainSizeValue">50</span>ms</label>
+                                        <input type="range" id="grainSize" min="10" max="200" step="5" value="50">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Densidad" data-en="Density">Densidad</span>: <span id="grainDensityValue">20</span></label>
+                                        <input type="range" id="grainDensity" min="5" max="50" step="1" value="20">
+                                    </div>
+                                </div>
+                                
+                                <!-- Controles para FM -->
+                                <div id="fmControls" class="engine-controls" style="display: none;">
+                                    <div class="param-control">
+                                        <label><span data-es="Índice de Modulación" data-en="Mod Index">Índice de Modulación</span>: <span id="fmModIndexValue">2</span></label>
+                                        <input type="range" id="fmModIndex" min="0.1" max="10" step="0.1" value="2">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Ratio" data-en="Ratio">Ratio</span>: <span id="fmRatioValue">2</span></label>
+                                        <input type="range" id="fmRatio" min="0.5" max="8" step="0.5" value="2">
+                                    </div>
+                                </div>
+                                
+                                <!-- Controles para Wavetable -->
+                                <div id="wavetableControls" class="engine-controls" style="display: none;">
+                                    <div class="param-control">
+                                        <label><span data-es="Posición" data-en="Position">Posición</span>: <span id="wavePositionValue">0.5</span></label>
+                                        <input type="range" id="wavePosition" min="0" max="1" step="0.01" value="0.5">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Interpolación" data-en="Interpolation">Interpolación</span>: <span id="waveInterpolationValue">0.5</span></label>
+                                        <input type="range" id="waveInterpolation" min="0" max="1" step="0.01" value="0.5">
+                                    </div>
+                                </div>
+                                
+                                <!-- Controles para Noise -->
+                                <div id="noiseControls" class="engine-controls" style="display: none;">
+                                    <div class="param-control">
+                                        <label><span data-es="Tipo de Ruido" data-en="Noise Type">Tipo de Ruido</span></label>
+                                        <select id="noiseType">
+                                            <option value="white" data-es="Blanco" data-en="White">Blanco</option>
+                                            <option value="pink" data-es="Rosa" data-en="Pink">Rosa</option>
+                                            <option value="brown" data-es="Marrón" data-en="Brown">Marrón</option>
+                                        </select>
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Filtro" data-en="Filter">Filtro</span>: <span id="noiseFilterValue">5000</span>Hz</label>
+                                        <input type="range" id="noiseFilter" min="100" max="10000" step="100" value="5000">
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Parámetros básicos -->
@@ -177,18 +251,18 @@
                                 </div>
                             </div>
 
-                            <!-- Bitcrush -->
+                            <!-- Chorus -->
                             <div class="effect-block">
-                                <input type="checkbox" id="bitcrushEnable">
-                                <label class="effect-toggle" for="bitcrushEnable" data-es="Bitcrush" data-en="Bitcrush">Bitcrush</label>
+                                <input type="checkbox" id="chorusEnable">
+                                <label class="effect-toggle" for="chorusEnable" data-es="Chorus" data-en="Chorus">Chorus</label>
                                 <div class="effect-params">
                                     <div class="param-control">
-                                        <label><span data-es="Bits" data-en="Bits">Bits</span>: <span id="bitcrushBitsValue">8</span></label>
-                                        <input type="range" id="bitcrushBits" min="1" max="16" step="1" value="8">
+                                        <label><span data-es="Velocidad" data-en="Rate">Velocidad</span>: <span id="chorusRateValue">1.5</span>Hz</label>
+                                        <input type="range" id="chorusRate" min="0.1" max="5" step="0.1" value="1.5">
                                     </div>
                                     <div class="param-control">
-                                        <label><span data-es="Frecuencia" data-en="Rate">Frecuencia</span>: <span id="bitcrushSampleRateValue">8000</span>Hz</label>
-                                        <input type="range" id="bitcrushSampleRate" min="1000" max="44100" step="100" value="8000">
+                                        <label><span data-es="Profundidad" data-en="Depth">Profundidad</span>: <span id="chorusDepthValue">0.015</span></label>
+                                        <input type="range" id="chorusDepth" min="0.001" max="0.05" step="0.001" value="0.015">
                                     </div>
                                 </div>
                             </div>
@@ -210,6 +284,26 @@
                                     <div class="param-control">
                                         <label><span data-es="Resonancia" data-en="Q">Resonancia</span>: <span id="filterQValue">1</span></label>
                                         <input type="range" id="filterQ" min="0.1" max="20" step="0.1" value="1">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Flanger -->
+                            <div class="effect-block">
+                                <input type="checkbox" id="flangerEnable">
+                                <label class="effect-toggle" for="flangerEnable" data-es="Flanger" data-en="Flanger">Flanger</label>
+                                <div class="effect-params">
+                                    <div class="param-control">
+                                        <label><span data-es="Velocidad" data-en="Speed">Velocidad</span>: <span id="flangerSpeedValue">0.5</span>Hz</label>
+                                        <input type="range" id="flangerSpeed" min="0.1" max="10" step="0.1" value="0.5">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Profundidad" data-en="Depth">Profundidad</span>: <span id="flangerDepthValue">0.005</span></label>
+                                        <input type="range" id="flangerDepth" min="0.001" max="0.02" step="0.001" value="0.005">
+                                    </div>
+                                    <div class="param-control">
+                                        <label><span data-es="Retroalimentación" data-en="Feedback">Retroalimentación</span>: <span id="flangerFeedbackValue">0.5</span></label>
+                                        <input type="range" id="flangerFeedback" min="0" max="0.9" step="0.1" value="0.5">
                                     </div>
                                 </div>
                             </div>

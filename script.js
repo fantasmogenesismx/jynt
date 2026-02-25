@@ -17,11 +17,41 @@ class JyntAudioEngine {
         this.recordedChunks = [];
         this.recordingStream = null;
         
+        // Variables para tracking de imágenes
+        this.currentFile = null;
+        this.isImageFile = false;
+        this.imageArrayBuffer = null; // Guardar el ArrayBuffer completo de la imagen
+        this.imageMetadata = null;
+        
         // Parámetros de síntesis
         this.params = {
             volume: 0.5,
             speed: 1,
             pitch: 1
+        };
+        
+        // Parámetros específicos de cada motor
+        this.engineParams = {
+            oscillator: {
+                waveform: 'sine',
+                detune: 0
+            },
+            granular: {
+                grainSize: 50,
+                grainDensity: 20
+            },
+            fm: {
+                modIndex: 2,
+                ratio: 2
+            },
+            wavetable: {
+                position: 0.5,
+                interpolation: 0.5
+            },
+            noise: {
+                type: 'white',
+                filter: 5000
+            }
         };
         
         this.init();
@@ -124,12 +154,72 @@ class JyntAudioEngine {
         this.effectsChain.overdrive.curve = this.makeDistortionCurve(5);
         this.effectsChain.overdrive.oversample = '4x';
         
-        // Bitcrush (ScriptProcessor simulado)
-        this.effectsChain.bitcrush = {
-            enabled: false,
-            bits: 8,
-            sampleRate: 8000
+        // Chorus
+        this.effectsChain.chorus = {
+            delay1: this.audioContext.createDelay(0.1),
+            delay2: this.audioContext.createDelay(0.1),
+            lfo1: this.audioContext.createOscillator(),
+            lfo2: this.audioContext.createOscillator(),
+            lfoGain1: this.audioContext.createGain(),
+            lfoGain2: this.audioContext.createGain(),
+            wet: this.audioContext.createGain(),
+            dry: this.audioContext.createGain()
         };
+        
+        // Configurar chorus
+        this.effectsChain.chorus.delay1.delayTime.value = 0.02;
+        this.effectsChain.chorus.delay2.delayTime.value = 0.03;
+        this.effectsChain.chorus.wet.gain.value = 0;
+        this.effectsChain.chorus.dry.gain.value = 1;
+        this.effectsChain.chorus.lfoGain1.gain.value = 0.015;
+        this.effectsChain.chorus.lfoGain2.gain.value = 0.015;
+        
+        // Configurar LFOs del chorus
+        this.effectsChain.chorus.lfo1.type = 'sine';
+        this.effectsChain.chorus.lfo1.frequency.value = 1.5;
+        this.effectsChain.chorus.lfo2.type = 'sine';
+        this.effectsChain.chorus.lfo2.frequency.value = 2.3; // Ligeramente diferente para más riqueza
+        
+        // Conectar chorus
+        this.effectsChain.chorus.lfo1.connect(this.effectsChain.chorus.lfoGain1);
+        this.effectsChain.chorus.lfoGain1.connect(this.effectsChain.chorus.delay1.delayTime);
+        this.effectsChain.chorus.lfo2.connect(this.effectsChain.chorus.lfoGain2);
+        this.effectsChain.chorus.lfoGain2.connect(this.effectsChain.chorus.delay2.delayTime);
+        
+        // Iniciar LFOs del chorus
+        this.effectsChain.chorus.lfo1.start();
+        this.effectsChain.chorus.lfo2.start();
+        
+        // Flanger
+        this.effectsChain.flanger = {
+            delay: this.audioContext.createDelay(0.1),
+            feedback: this.audioContext.createGain(),
+            wet: this.audioContext.createGain(),
+            dry: this.audioContext.createGain(),
+            lfo: this.audioContext.createOscillator(),
+            lfoGain: this.audioContext.createGain()
+        };
+        
+        // Configurar flanger
+        this.effectsChain.flanger.delay.delayTime.value = 0.005;
+        this.effectsChain.flanger.feedback.gain.value = 0.5;
+        this.effectsChain.flanger.wet.gain.value = 0;
+        this.effectsChain.flanger.dry.gain.value = 1;
+        this.effectsChain.flanger.lfoGain.gain.value = 0.005; // Profundidad
+        
+        // Configurar LFO (Low Frequency Oscillator)
+        this.effectsChain.flanger.lfo.type = 'sine';
+        this.effectsChain.flanger.lfo.frequency.value = 0.5; // Velocidad
+        
+        // Conectar flanger
+        this.effectsChain.flanger.lfo.connect(this.effectsChain.flanger.lfoGain);
+        this.effectsChain.flanger.lfoGain.connect(this.effectsChain.flanger.delay.delayTime);
+        this.effectsChain.flanger.delay.connect(this.effectsChain.flanger.feedback);
+        this.effectsChain.flanger.feedback.connect(this.effectsChain.flanger.delay);
+        this.effectsChain.flanger.delay.connect(this.effectsChain.flanger.wet);
+        
+        // Iniciar LFO
+        this.effectsChain.flanger.lfo.start();
     }
     
     setupRecording() {
@@ -193,17 +283,21 @@ class JyntAudioEngine {
             this.currentSynthEngine = e.target.value;
         });
         
-        // Parameters
-        this.setupParameterControls();
-        this.setupEffectControls();
-        
-        // Raw data editor
+        // Raw data editor - actualizar imagen en tiempo real si es una imagen
+        let imageUpdateTimeout;
         document.getElementById('rawDataEditor').addEventListener('input', (e) => {
             this.rawData = e.target.value;
+            
+            // Si es una imagen, actualizar visualización con debounce
+            if (this.isImageFile) {
+                clearTimeout(imageUpdateTimeout);
+                imageUpdateTimeout = setTimeout(() => {
+                    this.renderImageFromRawData();
+                }, 500); // Esperar 500ms después de que el usuario deje de escribir
+            }
         });
-    }
-    
-    setupParameterControls() {
+        
+        // Parameters
         const volumeSlider = document.getElementById('volumeSlider');
         const speedSlider = document.getElementById('speedSlider');
         const pitchSlider = document.getElementById('pitchSlider');
@@ -222,122 +316,18 @@ class JyntAudioEngine {
         });
         
         pitchSlider.addEventListener('input', (e) => {
-            this.params.pitch = parseFloat(e.target.value);
-            document.getElementById('pitchValue').textContent = this.params.pitch.toFixed(1);
-        });
-    }
     
-    setupEffectControls() {
-        // Delay
-        document.getElementById('delayEnable').addEventListener('change', (e) => {
-            this.effectsChain.delay.wet.gain.value = e.target.checked ? 0.5 : 0;
-        });
-        
-        document.getElementById('delayTime').addEventListener('input', (e) => {
-            const value = parseFloat(e.target.value);
-            this.effectsChain.delay.node.delayTime.value = value;
-            document.getElementById('delayTimeValue').textContent = value.toFixed(2);
-        });
-        
-        document.getElementById('delayFeedback').addEventListener('input', (e) => {
-            const value = parseFloat(e.target.value);
-            this.effectsChain.delay.feedback.gain.value = value;
-            document.getElementById('delayFeedbackValue').textContent = value.toFixed(2);
-        });
-        
-        // Reverb
-        document.getElementById('reverbEnable').addEventListener('change', (e) => {
-            this.effectsChain.reverb.wet.gain.value = e.target.checked ? 0.3 : 0;
-        });
-        
-        document.getElementById('reverbRoom').addEventListener('input', (e) => {
-            const value = parseFloat(e.target.value);
-            document.getElementById('reverbRoomValue').textContent = value.toFixed(2);
-        });
-        
-        document.getElementById('reverbWet').addEventListener('input', (e) => {
-            const value = parseFloat(e.target.value);
-            this.effectsChain.reverb.wet.gain.value = document.getElementById('reverbEnable').checked ? value : 0;
-            document.getElementById('reverbWetValue').textContent = value.toFixed(2);
-        });
-        
-        // Overdrive
-        document.getElementById('overdriveEnable').addEventListener('change', (e) => {
-            // El overdrive se aplicará en la cadena de efectos
-        });
-        
-        document.getElementById('overdriveDrive').addEventListener('input', (e) => {
-            const value = parseInt(e.target.value);
-            this.effectsChain.overdrive.curve = this.makeDistortionCurve(value);
-            document.getElementById('overdriveDriveValue').textContent = value;
-        });
-        
-        // Bitcrush
-        document.getElementById('bitcrushEnable').addEventListener('change', (e) => {
-            this.effectsChain.bitcrush.enabled = e.target.checked;
-        });
-        
-        document.getElementById('bitcrushBits').addEventListener('input', (e) => {
-            const value = parseInt(e.target.value);
-            this.effectsChain.bitcrush.bits = value;
-            document.getElementById('bitcrushBitsValue').textContent = value;
-        });
-        
-        document.getElementById('bitcrushSampleRate').addEventListener('input', (e) => {
-            const value = parseInt(e.target.value);
-            this.effectsChain.bitcrush.sampleRate = value;
-            document.getElementById('bitcrushSampleRateValue').textContent = value;
-        });
-        
-        // Filter
-        document.getElementById('filterEnable').addEventListener('change', (e) => {
-            // El filtro se aplicará en la cadena de efectos
-        });
-        
-        document.getElementById('filterType').addEventListener('change', (e) => {
-            this.effectsChain.filter.type = e.target.value;
-        });
-        
-        document.getElementById('filterFreq').addEventListener('input', (e) => {
-            const value = parseInt(e.target.value);
-            this.effectsChain.filter.frequency.value = value;
-            document.getElementById('filterFreqValue').textContent = value;
-        });
-        
-        document.getElementById('filterQ').addEventListener('input', (e) => {
-            const value = parseFloat(e.target.value);
-            this.effectsChain.filter.Q.value = value;
-            document.getElementById('filterQValue').textContent = value.toFixed(1);
-        });
-    }
+setupEffectControls() {
+    // Delay
+    document.getElementById('delayEnable').addEventListener('change', (e) => {
+        this.effectsChain.delay.wet.gain.value = e.target.checked ? 0.5 : 0;
+    });
     
-    async handleFileSelect(file) {
-        if (!file) return;
-        
-        try {
-            // Mostrar información del archivo
-            this.displayFileInfo(file);
-            
-            // Leer archivo como ArrayBuffer
-            const arrayBuffer = await this.readFileAsArrayBuffer(file);
-            
-            // Extraer raw data
-            this.extractRawData(arrayBuffer, file);
-            
-            // Mostrar secciones
-            document.getElementById('fileInfo').style.display = 'block';
-            document.getElementById('rawDataSection').style.display = 'block';
-            document.getElementById('sidebar').style.display = 'block';
-            
-        } catch (error) {
-            console.error('Error procesando archivo:', error);
-            alert('Error al procesar el archivo: ' + error.message);
-        }
-    }
-    
-    displayFileInfo(file) {
-        document.getElementById('fileName').textContent = file.name;
-        document.getElementById('fileSize').textContent = this.formatFileSize(file.size);
+    document.getElementById('delayTime').addEventListener('input', (e) => {
+        const value = parseFloat(e.target.value);
+        this.effectsChain.delay.node.delayTime.value = value;
+        document.getElementById('delayTimeValue').textContent = value.toFixed(2);
+    });
     }
     
     formatFileSize(bytes) {
@@ -703,6 +693,19 @@ class JyntAudioEngine {
             currentNode = this.effectsChain.filter;
         }
         
+        // Aplicar flanger si está habilitado
+        if (document.getElementById('flangerEnable').checked) {
+            // Dry signal
+            currentNode.connect(this.effectsChain.flanger.dry);
+            this.effectsChain.flanger.dry.connect(this.masterGain);
+            
+            // Wet signal (con flanger)
+            currentNode.connect(this.effectsChain.flanger.delay);
+            this.effectsChain.flanger.wet.connect(this.masterGain);
+            
+            currentNode = this.effectsChain.flanger.delay;
+        }
+        
         // Aplicar delay si está habilitado
         if (document.getElementById('delayEnable').checked) {
             // Dry signal
@@ -861,10 +864,108 @@ class JyntAudioEngine {
     
 
     
+    async renderImageFromRawData() {
+        try {
+            const canvas = document.getElementById('imagePreview');
+            if (!canvas) {
+                console.error('Canvas imagePreview no encontrado');
+                return;
+            }
+            
+            const ctx = canvas.getContext('2d');
+            
+            // Usar el ArrayBuffer completo guardado, no el texto del editor
+            if (!this.imageArrayBuffer) {
+                console.error('No hay ArrayBuffer de imagen guardado');
+                return;
+            }
+            
+            console.log('Usando ArrayBuffer completo:', this.imageArrayBuffer.byteLength, 'bytes');
+            
+            // Crear blob desde el ArrayBuffer completo
+            const blob = new Blob([this.imageArrayBuffer], { type: this.currentFile.type });
+            const url = URL.createObjectURL(blob);
+            
+            console.log('Blob creado:', blob.size, 'bytes, tipo:', this.currentFile.type);
+            
+            // Cargar imagen
+            const img = new Image();
+            img.onload = () => {
+                console.log('Imagen cargada:', img.width, 'x', img.height);
+                
+                // Ajustar tamaño del canvas manteniendo aspect ratio
+                const maxWidth = canvas.parentElement.clientWidth || 600;
+                const scale = maxWidth / img.width;
+                canvas.width = img.width;
+                canvas.height = img.height;
+                canvas.style.width = maxWidth + 'px';
+                canvas.style.height = (img.height * scale) + 'px';
+                
+                console.log('Canvas configurado:', canvas.width, 'x', canvas.height);
+                
+                // Dibujar imagen
+                ctx.drawImage(img, 0, 0);
+                
+                // Mostrar canvas
+                canvas.style.display = 'block';
+                
+                console.log('Imagen renderizada correctamente');
+                
+                // Limpiar URL
+                URL.revokeObjectURL(url);
+            };
+            
+            img.onerror = (e) => {
+                console.error('Error cargando imagen desde raw data:', e);
+                console.error('URL del blob:', url);
+                console.error('Tipo de archivo:', this.currentFile.type);
+                canvas.style.display = 'none';
+                URL.revokeObjectURL(url);
+            };
+            
+            img.src = url;
+            
+        } catch (error) {
+            console.error('Error renderizando imagen:', error);
+            document.getElementById('imagePreview').style.display = 'none';
+        }
+    }
+    
+    rawDataTextToBytes(rawDataText) {
+        const bytes = [];
+        
+        // El formato del editor es: "00000000: hex hex hex | dec dec dec | ascii"
+        // Necesitamos extraer los valores hexadecimales
+        const lines = rawDataText.split('\n');
+        
+        for (const line of lines) {
+            // Buscar la parte hexadecimal (después de ":" y antes del primer "|")
+            const hexMatch = line.match(/:\s*([0-9a-f\s]+)\s*\|/i);
+            if (hexMatch) {
+                const hexValues = hexMatch[1].trim().split(/\s+/);
+                for (const hex of hexValues) {
+                    if (hex.length > 0) {
+                        const byte = parseInt(hex, 16);
+                        if (!isNaN(byte)) {
+                            bytes.push(byte);
+                        }
+                    }
+                }
+            }
+        }
+        
+        return new Uint8Array(bytes);
+    }
+    
     clearData() {
         document.getElementById('rawDataEditor').value = '';
         this.rawData = '';
         this.stop();
+        
+        // Ocultar imagen si existe
+        document.getElementById('imagePreview').style.display = 'none';
+        this.isImageFile = false;
+        this.currentFile = null;
         
         // Detener grabación si está activa
         if (this.isRecording) {
@@ -885,6 +986,194 @@ class JyntAudioEngine {
         
         document.getElementById('rawDataEditor').value = randomString;
         this.rawData = randomString;
+    }
+    
+    downloadMIDI() {
+        // Obtener datos del textarea
+        const textareaData = document.getElementById('rawDataEditor').value;
+        const dataToUse = this.rawData || textareaData;
+        
+        if (!dataToUse || dataToUse.trim() === '') {
+            alert('No hay datos para generar MIDI. Escribe números o carga un archivo.');
+            return;
+        }
+        
+        // Convertir raw data a valores numéricos
+        const dataValues = this.rawDataToNumbers();
+        
+        if (dataValues.length === 0) {
+            alert('No se pueden extraer datos numéricos del contenido');
+            return;
+        }
+        
+        // Generar archivo MIDI
+        const midiFile = this.generateMIDIFile(dataValues);
+        
+        // Descargar
+        const blob = new Blob([midiFile], { type: 'audio/midi' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `jynt_${Date.now()}.mid`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        
+        console.log('Archivo MIDI descargado');
+    }
+    
+    generateMIDIFile(dataValues) {
+        // Generar archivo MIDI estándar (formato SMF)
+        const track = this.createMIDITrack(dataValues);
+        const header = this.createMIDIHeader(1, track.length);
+        
+        // Combinar header y track
+        const midiData = new Uint8Array(header.length + track.length);
+        midiData.set(header, 0);
+        midiData.set(track, header.length);
+        
+        return midiData;
+    }
+    
+    createMIDIHeader(numTracks, trackLength) {
+        // Header chunk MIDI: MThd
+        const header = new Uint8Array(14);
+        
+        // "MThd" - Chunk type
+        header[0] = 0x4D; // M
+        header[1] = 0x54; // T
+        header[2] = 0x68; // h
+        header[3] = 0x64; // d
+        
+        // Header length (siempre 6)
+        header[4] = 0x00;
+        header[5] = 0x00;
+        header[6] = 0x00;
+        header[7] = 0x06;
+        
+        // Format type (0 = single track, 1 = multiple tracks)
+        header[8] = 0x00;
+        header[9] = 0x00;
+        
+        // Number of tracks
+        header[10] = 0x00;
+        header[11] = 0x01;
+        
+        // Time division (ticks per quarter note) - 480 ticks
+        header[12] = 0x01;
+        header[13] = 0xE0;
+        
+        return header;
+    }
+    
+    createMIDITrack(dataValues) {
+        const events = [];
+        
+        // Tempo: 120 BPM
+        events.push(...this.createTempoEvent(120));
+        
+        // Convertir datos a notas MIDI
+        let time = 0;
+        const ticksPerNote = 240; // Duración de cada nota
+        
+        for (let i = 0; i < Math.min(dataValues.length, 500); i++) {
+            const value = dataValues[i];
+            
+            // Mapear valor a nota MIDI (0-127)
+            const note = (value % 88) + 21; // Rango de piano: A0 (21) a C8 (108)
+            
+            // Mapear valor a velocidad (40-127)
+            const velocity = Math.floor((value % 88) + 40);
+            
+            // Mapear valor a canal MIDI (0-15)
+            const channel = value % 16;
+            
+            // Note On
+            events.push(...this.createNoteEvent(time, 0x90 | channel, note, velocity));
+            
+            // Note Off
+            events.push(...this.createNoteEvent(time + ticksPerNote, 0x80 | channel, note, 0));
+            
+            time += ticksPerNote;
+        }
+        
+        // End of track
+        events.push(...this.createEndOfTrackEvent(time));
+        
+        // Crear track chunk
+        const trackData = new Uint8Array(events);
+        const track = new Uint8Array(8 + trackData.length);
+        
+        // "MTrk" - Track chunk type
+        track[0] = 0x4D; // M
+        track[1] = 0x54; // T
+        track[2] = 0x72; // r
+        track[3] = 0x6B; // k
+        
+        // Track length
+        const length = trackData.length;
+        track[4] = (length >> 24) & 0xFF;
+        track[5] = (length >> 16) & 0xFF;
+        track[6] = (length >> 8) & 0xFF;
+        track[7] = length & 0xFF;
+        
+        // Track data
+        track.set(trackData, 8);
+        
+        return track;
+    }
+    
+    createTempoEvent(bpm) {
+        // Tempo en microsegundos por quarter note
+        const microsecondsPerQuarter = Math.floor(60000000 / bpm);
+        
+        return [
+            0x00, // Delta time
+            0xFF, // Meta event
+            0x51, // Set tempo
+            0x03, // Length
+            (microsecondsPerQuarter >> 16) & 0xFF,
+            (microsecondsPerQuarter >> 8) & 0xFF,
+            microsecondsPerQuarter & 0xFF
+        ];
+    }
+    
+    createNoteEvent(deltaTime, status, note, velocity) {
+        const deltaBytes = this.encodeVariableLength(deltaTime);
+        return [...deltaBytes, status, note, velocity];
+    }
+    
+    createEndOfTrackEvent(deltaTime) {
+        const deltaBytes = this.encodeVariableLength(deltaTime);
+        return [...deltaBytes, 0xFF, 0x2F, 0x00];
+    }
+    
+    encodeVariableLength(value) {
+        // Codificar tiempo delta en formato variable-length MIDI
+        const bytes = [];
+        
+        if (value === 0) {
+            return [0x00];
+        }
+        
+        let buffer = value & 0x7F;
+        
+        while (value >>= 7) {
+            buffer <<= 8;
+            buffer |= ((value & 0x7F) | 0x80);
+        }
+        
+        while (true) {
+            bytes.push(buffer & 0xFF);
+            if (buffer & 0x80) {
+                buffer >>= 8;
+            } else {
+                break;
+            }
+        }
+        
+        return bytes;
     }
     
     // Métodos de control
@@ -921,6 +1210,10 @@ class JyntAudioEngine {
                 break;
             case 'filter':
                 // El filtro se maneja en connectEffectsChain
+                break;
+            case 'flanger':
+                this.effectsChain.flanger.wet.gain.value = enabled ? 0.5 : 0;
+                this.effectsChain.flanger.dry.gain.value = enabled ? 0.5 : 1;
                 break;
         }
     }
@@ -963,6 +1256,21 @@ class JyntAudioEngine {
                     this.effectsChain.filter.type = value;
                 }
                 break;
+            case 'flanger':
+                if (param === 'speed') {
+                    this.effectsChain.flanger.lfo.frequency.value = value;
+                } else if (param === 'depth') {
+                    this.effectsChain.flanger.lfoGain.gain.value = value;
+                } else if (param === 'feedback') {
+                    this.effectsChain.flanger.feedback.gain.value = value;
+                }
+                break;
+        }
+    }
+
+    setEngineParameter(engine, param, value) {
+        if (this.engineParams[engine] && this.engineParams[engine].hasOwnProperty(param)) {
+            this.engineParams[engine][param] = value;
         }
     }
 }
@@ -1059,10 +1367,81 @@ document.addEventListener('DOMContentLoaded', () => {
         jyntEngine.startRecording();
     });
     
+    document.getElementById('downloadMidiBtn').addEventListener('click', () => {
+        jyntEngine.downloadMIDI();
+    });
+    
     // === CONTROLES DE SÍNTESIS ===
+    
+    // Función para cambiar controles dinámicos
+    function updateEngineControls(engine) {
+        // Ocultar todos los controles
+        document.querySelectorAll('.engine-controls').forEach(el => el.style.display = 'none');
+        
+        // Mostrar solo los controles del motor actual
+        const controlsId = engine + 'Controls';
+        const controlsEl = document.getElementById(controlsId);
+        if (controlsEl) {
+            controlsEl.style.display = 'block';
+        }
+    }
     
     document.getElementById('synthEngine').addEventListener('change', (e) => {
         jyntEngine.setSynthEngine(e.target.value);
+        updateEngineControls(e.target.value);
+    });
+    
+    // Event listeners para controles de Oscilador
+    document.getElementById('oscWaveform').addEventListener('change', (e) => {
+        jyntEngine.setEngineParameter('oscillator', 'waveform', e.target.value);
+    });
+    
+    document.getElementById('oscDetune').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('oscillator', 'detune', parseFloat(e.target.value));
+        document.getElementById('oscDetuneValue').textContent = e.target.value;
+    });
+    
+    // Event listeners para controles de Granular
+    document.getElementById('grainSize').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('granular', 'grainSize', parseFloat(e.target.value));
+        document.getElementById('grainSizeValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('grainDensity').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('granular', 'grainDensity', parseFloat(e.target.value));
+        document.getElementById('grainDensityValue').textContent = e.target.value;
+    });
+    
+    // Event listeners para controles de FM
+    document.getElementById('fmModIndex').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('fm', 'modIndex', parseFloat(e.target.value));
+        document.getElementById('fmModIndexValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('fmRatio').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('fm', 'ratio', parseFloat(e.target.value));
+        document.getElementById('fmRatioValue').textContent = e.target.value;
+    });
+    
+    // Event listeners para controles de Wavetable
+    document.getElementById('wavePosition').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('wavetable', 'position', parseFloat(e.target.value));
+        document.getElementById('wavePositionValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('waveInterpolation').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('wavetable', 'interpolation', parseFloat(e.target.value));
+        document.getElementById('waveInterpolationValue').textContent = e.target.value;
+    });
+    
+    // Event listeners para controles de Noise
+    document.getElementById('noiseType').addEventListener('change', (e) => {
+        jyntEngine.setEngineParameter('noise', 'type', e.target.value);
+    });
+    
+    document.getElementById('noiseFilter').addEventListener('input', (e) => {
+        jyntEngine.setEngineParameter('noise', 'filter', parseFloat(e.target.value));
+        document.getElementById('noiseFilterValue').textContent = e.target.value;
     });
     
     // Sliders de parámetros
@@ -1155,6 +1534,26 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('filterQ').addEventListener('input', (e) => {
         jyntEngine.setEffectParameter('filter', 'Q', parseFloat(e.target.value));
         document.getElementById('filterQValue').textContent = e.target.value;
+    });
+    
+    // Flanger
+    document.getElementById('flangerEnable').addEventListener('change', (e) => {
+        jyntEngine.toggleEffect('flanger', e.target.checked);
+    });
+    
+    document.getElementById('flangerSpeed').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('flanger', 'speed', parseFloat(e.target.value));
+        document.getElementById('flangerSpeedValue').textContent = e.target.value;
+    });
+    
+    document.getElementById('flangerDepth').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('flanger', 'depth', parseFloat(e.target.value));
+        document.getElementById('flangerDepthValue').textContent = parseFloat(e.target.value).toFixed(3);
+    });
+    
+    document.getElementById('flangerFeedback').addEventListener('input', (e) => {
+        jyntEngine.setEffectParameter('flanger', 'feedback', parseFloat(e.target.value));
+        document.getElementById('flangerFeedbackValue').textContent = e.target.value;
     });
 });
 

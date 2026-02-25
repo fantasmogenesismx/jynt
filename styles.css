@@ -6,9 +6,9 @@
 }
 
 body {
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
-    background: #000000;
-    color: #ffffff;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+    background: #faf9f6;
+    color: #1a1a1a;
     min-height: 100vh;
     line-height: 1.6;
 }
@@ -18,9 +18,9 @@ header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 1rem 2rem;
-    border-bottom: 2px solid #ffffff;
-    background: #000000;
+    padding: 1.5rem 2rem;
+    border-bottom: 1px solid #e0e0e0;
+    background: #faf9f6;
 }
 
 .logo {
@@ -34,22 +34,20 @@ header {
 .logo:hover {
     transform: scale(1.1);
 }
-
 .header-content {
     display: flex;
     align-items: center;
 }
 
 .header-content h1 {
-    font-size: 2rem;
-    font-weight: 700;
-    color: #ffffff;
+    font-size: 1.5rem;
+    font-weight: 400;
+    color: #1a1a1a;
     margin-bottom: 0;
-    margin-left: 0.5rem;
 }
 
 .header-content p {
-    color: #888888;
+    color: #666666;
     font-size: 0.8rem;
     margin-left: 1rem;
 }
@@ -60,22 +58,21 @@ header {
 }
 
 .lang-btn {
-    background: #000000;
-    border: 1px solid #ffffff;
-    color: #ffffff;
+    background: transparent;
+    border: none;
+    color: #999999;
     padding: 0.5rem 1rem;
-    border-radius: 8px;
     cursor: pointer;
     transition: all 0.3s ease;
-    font-size: 0.8rem;
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-weight: 500;
+    font-size: 0.85rem;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-weight: 400;
 }
 
 .lang-btn.active,
 .lang-btn:hover {
-    background: #ffffff;
-    color: #000000;
+    background: transparent;
+    color: #1a1a1a;
 }
 
 /* Layout principal */
@@ -92,8 +89,8 @@ header {
 
 .sidebar {
     flex: 0 0 40%;
-    background: #111111;
-    border-left: 2px solid #ffffff;
+    background: #f5f4f1;
+    border-left: 1px solid #e0e0e0;
     overflow-y: auto;
     max-width: 40%;
 }
@@ -128,26 +125,27 @@ header {
 
 /* Descripción */
 .description h2 {
-    font-size: 1.2rem;
+    font-size: 1.1rem;
     margin-bottom: 0.5rem;
-    color: #ffffff;
-    font-weight: 500;
+    color: #1a1a1a;
+    font-weight: 400;
+    line-height: 1.5;
 }
 
 .subtitle {
-    color: #888888;
+    color: #666666;
     margin-bottom: 2rem;
     font-size: 0.9rem;
 }
 
 .donation-link {
-    color: #ffffff;
+    color: #1a1a1a;
     text-decoration: underline;
     transition: all 0.3s ease;
 }
 
 .donation-link:hover {
-    color: #cccccc;
+    color: #666666;
     text-decoration: none;
 }
 
@@ -157,19 +155,19 @@ header {
 }
 
 .file-drop-zone-compact {
-    border: 2px dashed #ffffff;
-    border-radius: 12px;
+    border: 1px dashed #cccccc;
+    border-radius: 4px;
     padding: 1rem;
     text-align: center;
     cursor: pointer;
     transition: all 0.3s ease;
-    background: #000000;
+    background: #ffffff;
 }
 
 .file-drop-zone-compact:hover,
 .file-drop-zone-compact.drag-over {
-    background: #222222;
-    border-style: solid;
+    background: #f5f4f1;
+    border-color: #999999;
 }
 
 .drop-content-compact {
@@ -187,7 +185,7 @@ header {
 .file-info-compact {
     margin-top: 0.5rem;
     font-size: 0.8rem;
-    color: #888888;
+    color: #666666;
     text-align: center;
 }
 
@@ -202,13 +200,13 @@ header {
     align-items: center;
     margin-bottom: 0.5rem;
     padding-bottom: 0.5rem;
-    border-bottom: 1px solid #ffffff;
+    border-bottom: 1px solid #e0e0e0;
 }
 
 .editor-header h3 {
-    font-size: 1rem;
-    font-weight: 600;
-    color: #ffffff;
+    font-size: 0.95rem;
+    font-weight: 400;
+    color: #1a1a1a;
 }
 
 .editor-controls {
@@ -217,89 +215,91 @@ header {
 }
 
 .editor-controls button {
-    background: #000000;
-    border: 1px solid #ffffff;
-    color: #ffffff;
-    padding: 0.3rem 0.8rem;
-    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid #cccccc;
+    color: #1a1a1a;
+    padding: 0.4rem 0.9rem;
+    border-radius: 4px;
     cursor: pointer;
     transition: all 0.3s ease;
     font-size: 0.8rem;
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-weight: 500;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-weight: 400;
 }
 
 .editor-controls button:hover {
-    background: #ffffff;
-    color: #000000;
+    background: #f5f4f1;
+    border-color: #999999;
 }
 
 #playBtn {
-    background: #ffffff;
-    color: #000000;
+    background: #1a1a1a;
+    color: #ffffff;
+    border-color: #1a1a1a;
 }
 
 #playBtn:hover {
-    background: #cccccc;
+    background: #333333;
+    border-color: #333333;
 }
 
 #rawDataEditor {
     width: 100%;
     height: 450px;
-    background: #000000;
-    border: 2px solid #ffffff;
-    border-radius: 8px;
-    color: #ffffff;
+    background: #ffffff;
+    border: 1px solid #cccccc;
+    border-radius: 4px;
+    color: #1a1a1a;
     padding: 1rem;
     font-family: 'Courier New', monospace;
-    font-size: 0.8rem;
-    line-height: 1.4;
+    font-size: 0.85rem;
+    line-height: 1.5;
     resize: vertical;
 }
 
 #rawDataEditor:focus {
     outline: none;
-    border-color: #cccccc;
+    border-color: #999999;
 }
 
 /* Sidebar controles */
 .sidebar h3 {
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: #ffffff;
+    font-size: 1rem;
+    font-weight: 400;
+    color: #1a1a1a;
     margin-bottom: 1.5rem;
-    border-bottom: 2px solid #ffffff;
+    border-bottom: 1px solid #e0e0e0;
     padding-bottom: 0.5rem;
 }
 
 .control-section {
     margin-bottom: 0;
     padding: 1rem;
-    border: 1px solid #333333;
-    border-radius: 8px;
-    background: #0a0a0a;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    background: #ffffff;
 }
 
 .control-section h4,
 .effects-section h4 {
     font-size: 0.85rem;
-    font-weight: 600;
-    color: #ffffff;
+    font-weight: 400;
+    color: #666666;
     margin-bottom: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    text-transform: lowercase;
+    letter-spacing: 0;
 }
 
 .control-section select {
     width: 100%;
-    background: #000000;
-    border: 1px solid #ffffff;
-    color: #ffffff;
+    background: #f5f4f1;
+    border: 1px solid #cccccc;
+    color: #1a1a1a;
     padding: 0.5rem;
-    border-radius: 8px;
+    border-radius: 4px;
     margin-bottom: 1rem;
     font-size: 0.8rem;
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 /* Controles de parámetros */
@@ -311,34 +311,18 @@ header {
     display: block;
     margin-bottom: 0.3rem;
     font-size: 0.8rem;
-    color: #ffffff;
-    font-weight: 500;
+    color: #666666;
+    font-weight: 400;
 }
 
 .param-control input[type="range"] {
     width: 100%;
     height: 4px;
-    background: #333333;
+    background: #cccccc;
     border-radius: 2px;
     outline: none;
     -webkit-appearance: none;
-}
-
-.param-control input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
     appearance: none;
-    width: 16px;
-    height: 16px;
-    background: #ffffff;
-    border-radius: 8px;
-    cursor: pointer;
-}
-
-.param-control input[type="range"]::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
-    background: #ffffff;
-    border-radius: 8px;
     cursor: pointer;
     border: none;
 }
@@ -346,24 +330,24 @@ header {
 /* Bloques de efectos */
 .effect-block {
     margin-bottom: 0;
-    border: 1px solid #333333;
-    border-radius: 8px;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
     padding: 0.8rem;
-    background: #0a0a0a;
+    background: #ffffff;
 }
 
 .effect-block input[type="checkbox"] {
     width: 16px;
     height: 16px;
-    accent-color: #ffffff;
+    accent-color: #1a1a1a;
     margin-right: 0.5rem;
 }
 
 .effect-toggle {
-    font-weight: 600;
+    font-weight: 400;
     margin-bottom: 1rem;
     cursor: pointer;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
 }
 
 .effect-params {
@@ -378,24 +362,24 @@ header {
 
 .effect-params select {
     width: 100%;
-    background: #000000;
-    border: 1px solid #ffffff;
-    color: #ffffff;
+    background: #f5f4f1;
+    border: 1px solid #cccccc;
+    color: #1a1a1a;
     padding: 0.4rem;
-    border-radius: 8px;
+    border-radius: 4px;
     margin-bottom: 0.5rem;
     font-size: 0.8rem;
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 /* Footer */
 footer {
     text-align: center;
     padding: 1rem;
-    color: #888888;
-    border-top: 1px solid #333333;
-    background: #111111;
-    font-size: 0.8rem;
+    color: #999999;
+    border-top: 1px solid #e0e0e0;
+    background: #faf9f6;
+    font-size: 0.75rem;
 }
 
 /* Responsive */
@@ -424,7 +408,7 @@ footer {
         flex: none;
         max-width: 100%;
         border-left: none;
-        border-top: 2px solid #ffffff;
+        border-top: 1px solid #e0e0e0;
     }
     
     .controls-grid,
@@ -460,12 +444,6 @@ footer {
 
     .header-content p {
         margin-left: 0;
-    }
-
-    .logo {
-        width: 35px;
-        height: 35px;
-        margin-right: 0;
     }
 
     .main-content {
@@ -523,14 +501,14 @@ footer {
 }
 
 ::-webkit-scrollbar-track {
-    background: #222222;
+    background: #e0e0e0;
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #555555;
+    background: #999999;
     border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #777777;
-} 
+    background: #666666;
+}
