@@ -276,7 +276,7 @@ class JyntAudioEngine {
         document.getElementById('stopBtn').addEventListener('click', () => this.stop());
         document.getElementById('clearBtn').addEventListener('click', () => this.clearData());
         document.getElementById('randomizeBtn').addEventListener('click', () => this.randomizeData());
-        document.getElementById('downloadBtn').addEventListener('click', () => this.downloadWAV());
+        // downloadBtn removed (handled via downloadMidiBtn in DOMContentLoaded)
         
         // Synth engine
         document.getElementById('synthEngine').addEventListener('change', (e) => {
@@ -316,18 +316,9 @@ class JyntAudioEngine {
         });
         
         pitchSlider.addEventListener('input', (e) => {
-    
-setupEffectControls() {
-    // Delay
-    document.getElementById('delayEnable').addEventListener('change', (e) => {
-        this.effectsChain.delay.wet.gain.value = e.target.checked ? 0.5 : 0;
-    });
-    
-    document.getElementById('delayTime').addEventListener('input', (e) => {
-        const value = parseFloat(e.target.value);
-        this.effectsChain.delay.node.delayTime.value = value;
-        document.getElementById('delayTimeValue').textContent = value.toFixed(2);
-    });
+            this.params.pitch = parseFloat(e.target.value);
+            document.getElementById('pitchValue').textContent = this.params.pitch.toFixed(1);
+        });
     }
     
     formatFileSize(bytes) {
@@ -450,6 +441,39 @@ setupEffectControls() {
             case 'noise':
                 this.generateNoiseAudio(dataValues);
                 break;
+        }
+    }
+    
+    async handleFileSelect(file) {
+        if (!file) return;
+        
+        this.currentFile = file;
+        
+        // Mostrar info del archivo
+        document.getElementById('fileName').textContent = file.name;
+        document.getElementById('fileSize').textContent = this.formatFileSize(file.size);
+        document.getElementById('fileInfo').style.display = 'block';
+        
+        // Detectar si es imagen
+        this.isImageFile = file.type.startsWith('image/');
+        
+        try {
+            const arrayBuffer = await this.readFileAsArrayBuffer(file);
+            
+            if (this.isImageFile) {
+                this.imageArrayBuffer = arrayBuffer;
+            }
+            
+            this.extractRawData(arrayBuffer, file);
+            
+            if (this.isImageFile) {
+                this.renderImageFromRawData();
+            } else {
+                document.getElementById('imagePreview').style.display = 'none';
+            }
+        } catch (error) {
+            console.error('Error leyendo archivo:', error);
+            this.showErrorMessage('Error al leer el archivo: ' + error.message);
         }
     }
     
@@ -1500,21 +1524,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('overdriveDrive').addEventListener('input', (e) => {
         jyntEngine.setEffectParameter('overdrive', 'drive', parseFloat(e.target.value));
         document.getElementById('overdriveDriveValue').textContent = e.target.value;
-    });
-    
-    // Bitcrush
-    document.getElementById('bitcrushEnable').addEventListener('change', (e) => {
-        jyntEngine.toggleEffect('bitcrush', e.target.checked);
-    });
-    
-    document.getElementById('bitcrushBits').addEventListener('input', (e) => {
-        jyntEngine.setEffectParameter('bitcrush', 'bits', parseInt(e.target.value));
-        document.getElementById('bitcrushBitsValue').textContent = e.target.value;
-    });
-    
-    document.getElementById('bitcrushSampleRate').addEventListener('input', (e) => {
-        jyntEngine.setEffectParameter('bitcrush', 'sampleRate', parseInt(e.target.value));
-        document.getElementById('bitcrushSampleRateValue').textContent = e.target.value;
     });
     
     // Filter
